@@ -236,7 +236,8 @@ with zipfile.ZipFile(apk, "r") as zf:
 abis = sorted({n.split("/")[1] for n in libs if len(n.split("/")) >= 3})
 if abis and abi not in abis:
     raise SystemExit(f"FAIL: {apk} has native libs for {abis} only (missing {abi}); default {abi} AVD would skip scanning it!")
-print(f"OK: APK ABI check passed (native_abis={abis or \"none\"})")
+label = abis if abis else "none"
+print(f"OK: APK ABI check passed (native_abis={label})")
 PY
   cp /work/input_mrphone.apk /work/MrPhone.apk
   if [[ -f /work/input_mrphone_v2.apk ]]; then
