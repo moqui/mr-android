@@ -85,12 +85,16 @@ fi
 cat <<'EOF'
 
 === Next manual steps ===
-1. Keep avb.key and ota.key encrypted in your password manager / secret vault (or store
-   tegu-avbroot-keys.age.b64 if you passed age recipients) plus an offline encrypted backup.
-   Never commit private keys to git or leave them on an internet-exposed server.
-2. Record PUBLIC_SHA256SUMS (especially avb_pkmd.bin SHA-256) in your ledger.json.
-3. For standard signing (SIGN_MODE=files or SIGN_MODE=age), no hardware token is required.
-4. Optional hardware token (SIGN_MODE=pkcs11, YubiKey 5.7+ PIV):
-     yubico-piv-tool -s 9c -a import-key --pin-policy=once --touch-policy=always -i avb.key
-     yubico-piv-tool -s 9d -a import-key --pin-policy=once --touch-policy=always -i ota.key
+1. Store tegu-avbroot-keys.age.b64 (encrypted to your Primary + Backup YubiKey age recipients)
+   in your encrypted backup / secret store plus an offline encrypted USB.
+2. Copy PUBLIC files only (avb_pkmd.bin, ota.crt, avb_pub.pem, ota_pub.pem) into KEYS_PUB_DIR.
+3. Import BOTH keys into your YubiKey 5.7+ PIV slots (keys stay non-extractable inside hardware):
+   - For automatic unattended updates on a dedicated plugged-in YubiKey (zero passphrases on disk):
+       yubico-piv-tool -s 9c -a import-key --pin-policy=never --touch-policy=never -i avb.key
+       yubico-piv-tool -s 9d -a import-key --pin-policy=never --touch-policy=never -i ota.key
+   - For human-touch-required signing (set AUTO_SHIP=0 in mr-android.env):
+       yubico-piv-tool -s 9c -a import-key --pin-policy=once --touch-policy=always -i avb.key
+       yubico-piv-tool -s 9d -a import-key --pin-policy=once --touch-policy=always -i ota.key
+   Import the same keys into your Backup YubiKey as well.
+4. Shred and unmount the RAM directory containing raw avb.key and ota.key.
 EOF

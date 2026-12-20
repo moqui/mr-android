@@ -58,14 +58,16 @@ else
   exit 2
 fi
 
-PIN_ARGS=()
+LOGIN_ARGS=()
 if [[ "$PASS_MODE" == "file" && -f "$PASS_ARG" ]]; then
   PIN_VAL=$(<"$PASS_ARG")
-  PIN_ARGS=(--pin "$PIN_VAL")
+  LOGIN_ARGS=(--login --pin "$PIN_VAL")
 elif [[ "$PASS_MODE" == "env" && -n "$PASS_ARG" ]]; then
-  [[ -n "${!PASS_ARG:-}" ]] && PIN_ARGS=(--pin "env:${PASS_ARG}")
+  [[ -n "${!PASS_ARG:-}" ]] && LOGIN_ARGS=(--login --pin "env:${PASS_ARG}")
 elif [[ -n "${YK_PIV_PIN:-}" ]]; then
-  PIN_ARGS=(--pin "env:YK_PIV_PIN")
+  LOGIN_ARGS=(--login --pin "env:YK_PIV_PIN")
+elif [[ "${YK_PIN_POLICY:-once}" != "never" ]]; then
+  LOGIN_ARGS=(--login)
 fi
 
 TMP_IN=$(mktemp)
@@ -76,8 +78,7 @@ cat > "$TMP_IN"
 
 pkcs11-tool \
   --module "$MODULE" \
-  --login \
-  "${PIN_ARGS[@]}" \
+  "${LOGIN_ARGS[@]}" \
   --sign \
   --id "$KEY_ID" \
   --mechanism RSA-X-509 \

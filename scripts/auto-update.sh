@@ -8,8 +8,8 @@ set -euo pipefail
 #      verifies upstream keys, enforces SDK 37 guard, repacks system_ext, runs all gates).
 #   2. If a newly staged tag has passed Stage 1 (.stage1-ok) and is not yet published in
 #      ledger.json, and AUTO_SHIP=1 (default), runs sign-and-ship.sh automatically
-#      (unattended signing via AVB_PASS_FILE/OTA_PASS_FILE or AGE_IDENTITY -> avbroot ota
-#      verify -> monotonic timestamp check -> atomic publish to CADDY_OTA_DIR).
+#      (YubiKey PIV hardware signing via SIGN_MODE=pkcs11, or RAM-only SIGN_MODE=age ->
+#      avbroot ota verify -> monotonic timestamp check -> atomic publish to CADDY_OTA_DIR).
 #   3. Prunes old staged work directories beyond KEEP_RELEASES (default: 2) so disk stays bounded.
 #   4. Optionally POSTs a concise status JSON to NOTIFY_WEBHOOK_URL on publish.
 

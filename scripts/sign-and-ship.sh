@@ -17,22 +17,10 @@ IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 WORK_ROOT="${WORK_ROOT:-$REPO_DIR/work}"
 STAGE_DIR="$WORK_ROOT/$TAG"
 OUT_DIR="${OUT_DIR:-$STAGE_DIR/out}"
-SIGN_MODE="${SIGN_MODE:-files}"
+SIGN_MODE="${SIGN_MODE:-pkcs11}"
 CADDY_OTA_DIR="${CADDY_OTA_DIR:-}"
 LEDGER="${LEDGER:-$WORK_ROOT/ledger.json}"
 KEEP_RELEASES="${KEEP_RELEASES:-2}"
-
-# Support unattended passphrase files (chmod 0600) for both SIGN_MODE=files and SIGN_MODE=age.
-if [[ -z "${AVB_PASS:-}" && -n "${AVB_PASS_FILE:-}" ]]; then
-  [[ -f "$AVB_PASS_FILE" ]] || { echo "Missing AVB_PASS_FILE: $AVB_PASS_FILE" >&2; exit 2; }
-  IFS= read -r AVB_PASS < "$AVB_PASS_FILE"
-  export AVB_PASS
-fi
-if [[ -z "${OTA_PASS:-}" && -n "${OTA_PASS_FILE:-}" ]]; then
-  [[ -f "$OTA_PASS_FILE" ]] || { echo "Missing OTA_PASS_FILE: $OTA_PASS_FILE" >&2; exit 2; }
-  IFS= read -r OTA_PASS < "$OTA_PASS_FILE"
-  export OTA_PASS
-fi
 
 mkdir -p "$WORK_ROOT"
 if [[ ! -f "$LEDGER" && -f "$REPO_DIR/ledger.example.json" ]]; then
@@ -72,7 +60,13 @@ case "$SIGN_MODE" in
       -e YK_OTA_PUBKEY="/pubkeys/$OTA_PUB_NAME"
       -e YK_AVB_SLOT="${YK_AVB_SLOT:-02}"
       -e YK_OTA_SLOT="${YK_OTA_SLOT:-03}"
+      -e YK_PIN_POLICY="${YK_PIN_POLICY:-once}"
     )
+    # Optional runtime PIN lookup (e.g. OS keyring or secret manager) kept in RAM only.
+    if [[ -z "${YK_PIV_PIN:-}" && -n "${YK_PIV_PIN_CMD:-}" ]]; then
+      YK_PIV_PIN=$(bash -c "$YK_PIV_PIN_CMD" | tr -d '\r\n')
+      export YK_PIV_PIN
+    fi
     # Pass YK_PIV_PIN by env-var name only so the PIN never appears in host process arguments.
     [[ -n "${YK_PIV_PIN:-}" ]] && RUN_ARGS+=(-e YK_PIV_PIN)
     [[ -t 0 && -t 1 ]] && RUN_ARGS+=(-it)
