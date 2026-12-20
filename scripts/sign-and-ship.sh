@@ -9,9 +9,10 @@ set -euo pipefail
 #   SIGN_MODE=files   (Local key files for ephemeral dry-run verification)
 
 TAG="${1:?Usage: sign-and-ship.sh <UPSTREAM_TAG>}"
+[[ "$TAG" =~ ^[0-9]{10}$ ]] || { echo "Invalid TAG '$TAG' (expected 10 digits YYYYMMDDNN)" >&2; exit 2; }
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
-IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 
 WORK_ROOT="${WORK_ROOT:-$REPO_DIR/work}"
 STAGE_DIR="$WORK_ROOT/$TAG"
@@ -38,10 +39,10 @@ case "$SIGN_MODE" in
   pkcs11)
     echo "=== Mode A: Direct PKCS#11 hardware signing via avbroot --signing-helper ==="
     KEYS_PUB_DIR="${KEYS_PUB_DIR:-$REPO_DIR/pinned}"
-    AVB_PUB_NAME="${AVB_PUB_NAME:-your-avb_pub.pem}"
-    OTA_PUB_NAME="${OTA_PUB_NAME:-your-ota_pub.pem}"
-    OTA_CRT_NAME="${OTA_CRT_NAME:-your-ota.crt}"
-    AVB_PKMD_NAME="${AVB_PKMD_NAME:-your-avb_pkmd.bin}"
+    AVB_PUB_NAME="${AVB_PUB_NAME:-avb_pub.pem}"
+    OTA_PUB_NAME="${OTA_PUB_NAME:-ota_pub.pem}"
+    OTA_CRT_NAME="${OTA_CRT_NAME:-ota.crt}"
+    AVB_PKMD_NAME="${AVB_PKMD_NAME:-avb_pkmd.bin}"
 
     for f in "$AVB_PUB_NAME" "$OTA_PUB_NAME" "$OTA_CRT_NAME" "$AVB_PKMD_NAME"; do
       [[ -f "$KEYS_PUB_DIR/$f" ]] || { echo "Missing public key file: $KEYS_PUB_DIR/$f" >&2; exit 2; }
@@ -58,8 +59,9 @@ case "$SIGN_MODE" in
       -e YK_OTA_PUBKEY="/pubkeys/$OTA_PUB_NAME"
       -e YK_AVB_SLOT="${YK_AVB_SLOT:-02}"
       -e YK_OTA_SLOT="${YK_OTA_SLOT:-03}"
-      -e YK_PIV_PIN="${YK_PIV_PIN:-}"
     )
+    # Pass YK_PIV_PIN by env-var name only so the PIN never appears in host process arguments.
+    [[ -n "${YK_PIV_PIN:-}" ]] && RUN_ARGS+=(-e YK_PIV_PIN)
     [[ -t 0 && -t 1 ]] && RUN_ARGS+=(-it)
     [[ -d /run/pcscd ]] && RUN_ARGS+=(-v /run/pcscd:/run/pcscd)
     [[ -n "${YKCS11_MODULE:-}" ]] && RUN_ARGS+=(-e YKCS11_MODULE="$YKCS11_MODULE")

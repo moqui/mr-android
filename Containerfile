@@ -1,5 +1,5 @@
 # Host-agnostic, rootless container for GrapheneOS Security Preview (*01) OTA repacking.
-# Build: podman build -t mr-android-repack:v1 -f Containerfile .
+# Build: podman build -t localhost/mr-android-repack:v1 -f Containerfile .
 FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
 
 ARG AVBROOT_VERSION=3.41.1

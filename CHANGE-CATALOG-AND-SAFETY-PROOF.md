@@ -111,7 +111,7 @@ Tested by injecting the **real compiled `org.moqui.phone` `0.1.35-privapp` `x86_
 | Same-key real APK update (`1035 -> 1036`) preserves all 5 permissions | **PASS** | `adb install -r` -> `versionName=0.1.36-privapp`, `UPDATED_SYSTEM_APP`, `PRIVILEGED`, SMS role kept, all 3 privileged + both `GRANTED_BY_ROLE` permissions still `granted=true` |
 | Real MR Phone UI launches cleanly on Android 17 | **PASS** | Launched `org.moqui.phone` (`targetSdk=37`) in foreground; Chats / Contacts / Calls / Keypad UI rendered cleanly with zero crashes or SELinux AVCs |
 
-*Production signing note:* The verification APKs above were signed with an ephemeral test keystore. Before flashing Pixel 9a, sign the `arm64-v8a` APK with your production release key and pin its SHA-256 in `EXPECTED_MRPHONE_CERT`.
+*Source & production signing note:* The `--rcs-privapp` build changes and `SingleRegOverride`/`SipDelegateProbe` source live cleanly on branch `feature/ims-single-reg-privapp` (`88754e5`, based on `v0.1.34`) in `moqui/mr-phone`. The verification APKs above were signed with an ephemeral test keystore. Before flashing Pixel 9a, merge/tag that branch, build the `arm64-v8a` APK signed with your production release key, and pin its SHA-256 in `EXPECTED_MRPHONE_CERT`.
 
 ### C. Real Bugs Caught and Fixed During Verification
 
@@ -138,7 +138,7 @@ A permanent hardware brick on a Pixel requires corrupting the low-level bootload
 3. **Zero `super` partition overflow:** Gate 5 verifies `google_dynamic_partitions` size before signing (`3,883.2 MiB` free headroom on `tegu` with the real 88 MiB APK injected).
 4. **Zero broken SELinux labels or metadata:** Gate 3 verifies every pre-existing file, directory, xattr, hardlink, symlink, UID/GID, mode, and mtime byte-for-byte, and enforces `feature_incompat <= original`.
 5. **Cryptographic pre-flash gate:** `avbroot ota verify` verifies every partition hash, AVB descriptor, signature, recovery `otacerts.zip`, and `care_map.pb` before any OTA is published or flashed.
-6. **A/B seamless slot rollback:** Subsequent OTAs flash to the inactive slot (`_a` or `_b`). If a new slot fails to boot, the bootloader falls back to the last working slot.
+6. **A/B seamless slot rollback (subsequent OTAs):** After initial install, every OTA flashes to the inactive slot (`_a` or `_b`). If a new slot fails to boot, the bootloader falls back to the last working slot. *(Note: On initial install, the inactive slot still holds stock GrapheneOS signed with GrapheneOS's key, so initial-install recovery relies on Fastboot + unlock while `OEM unlocking` is enabled.)*
 7. **Unlocked boot verification before relocking:** During initial install, you verify boot and cellular connectivity while unlocked before running `fastboot flashing lock`.
 8. **`OEM unlocking` kept ON:** Keep **Developer options -> OEM unlocking** enabled. You can always hold `Volume Down + Power`, enter Fastboot, unlock, and restore stock GrapheneOS.
 

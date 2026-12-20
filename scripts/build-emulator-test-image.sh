@@ -24,7 +24,7 @@ SRC_IMG_DIR="$SDK/system-images/$SYSIMG/$TAG/$ABI"
 DST_IMG_DIR="$SDK/system-images/$SYSIMG/mr-android/$ABI"
 AVD_CONF="$AVD_HOME/${AVD_NAME}.avd/config.ini"
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
-IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 
 USE_PROBE_APK="${USE_PROBE_APK:-0}"
 MRPHONE_APK="${MRPHONE_APK:-}"

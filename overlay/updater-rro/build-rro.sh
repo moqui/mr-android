@@ -48,6 +48,9 @@ done
 
 if [[ ${#PINS[@]} -gt 0 ]]; then
   [[ ${#PINS[@]} -ge 2 ]] || { echo "When pinning is enabled, require at least 2 --pin-sha256 values" >&2; exit 2; }
+  for pin in "${PINS[@]}"; do
+    [[ -n "$pin" ]] || { echo "Empty --pin-sha256 value is not allowed" >&2; exit 2; }
+  done
   [[ -n "$OTA_HOST" ]] || { echo "When pinning is enabled, require --ota-host" >&2; exit 2; }
   [[ "$PIN_EXPIRATION" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "When pinning is enabled, require --pin-expiration YYYY-MM-DD" >&2; exit 2; }
 fi

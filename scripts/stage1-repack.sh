@@ -8,7 +8,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
-IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 
 WORK_ROOT="${WORK_ROOT:-$REPO_DIR/work}"
 LEDGER="${LEDGER:-$WORK_ROOT/ledger.json}"
@@ -58,6 +58,9 @@ elif (( P_TS >= S_TS )); then
 else
   TAG="$S_TAG"; TS="$S_TS"; CHAN_LINE="$STABLE_LINE"
 fi
+
+[[ "$TAG" =~ ^[0-9]{10}$ ]] || { echo "Invalid upstream TAG '$TAG' (expected 10 digits YYYYMMDDNN)" >&2; exit 2; }
+[[ "$TS" =~ ^[0-9]+$ ]] || { echo "Invalid upstream timestamp '$TS'" >&2; exit 2; }
 
 LAST_TAG=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("last_upstream_tag",""))' "$LEDGER" 2>/dev/null || echo "")
 if [[ -z "$FORCE_TAG" && "$TAG" == "$LAST_TAG" ]]; then
@@ -217,6 +220,10 @@ RRO_ARGS=(
   --output /stage/MrUpdaterUrlOverlay.apk
 )
 if [[ -n "$OTA_PIN_1" || -n "$OTA_PIN_2" ]]; then
+  if [[ -z "$OTA_PIN_1" || -z "$OTA_PIN_2" || -z "$OTA_PIN_EXPIRATION" ]]; then
+    echo "FAIL: TLS pinning requires non-empty OTA_PIN_1, OTA_PIN_2, and OTA_PIN_EXPIRATION" >&2
+    exit 2
+  fi
   RRO_ARGS+=(--ota-host "$OTA_HOST" --pin-sha256 "$OTA_PIN_1" --pin-sha256 "$OTA_PIN_2" --pin-expiration "$OTA_PIN_EXPIRATION")
 fi
 bash /repo/overlay/updater-rro/build-rro.sh "${RRO_ARGS[@]}"

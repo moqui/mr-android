@@ -18,9 +18,9 @@
 - `CHANGE-CATALOG-AND-SAFETY-PROOF.md` — Partition/file change catalog, live verification evidence, anti-brick proof, and rollback steps.
 
 ## Quick Start
-1. Build the pinned container image (once on any Linux `x86_64` host):
+1. Build the pinned container image (once as your non-root user on any Linux `x86_64` host):
    ```bash
-   podman build -t mr-android-repack:v1 -f Containerfile .
+   podman build -t localhost/mr-android-repack:v1 -f Containerfile .
    ```
 2. Run zero-wipe pre-flight checks on your stock Pixel 9a:
    ```bash
@@ -34,9 +34,16 @@
    ```bash
    ./scripts/generate-keys-airgap.sh /dev/shm/tegu-keys <age-recipient-1> [age-recipient-2]
    ```
-5. Copy `deploy/mr-android.env.example` to `/etc/mr-android.env`, populate your private values, and run:
+5. Copy `deploy/mr-android.env.example` to `~/.config/mr-android/mr-android.env` (`chmod 0600`), populate your private values, and enable the rootless user timer (or run manually):
    ```bash
-   ./scripts/stage1-repack.sh
-   SIGN_MODE=pkcs11 CADDY_OTA_DIR=/var/lib/grapheneos-tegu-ota ./scripts/sign-and-ship.sh <TAG>
+   mkdir -p ~/.config/systemd/user
+   cp deploy/grapheneos-tegu-watch.service deploy/grapheneos-tegu-watch.timer ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now grapheneos-tegu-watch.timer
+   loginctl enable-linger "$USER"
+   ```
+   When Stage 1 finishes, sign and publish (export `YK_PIV_PIN` in your shell for non-interactive Mode A runs):
+   ```bash
+   SIGN_MODE=pkcs11 KEYS_PUB_DIR=/path/to/pubkeys CADDY_OTA_DIR=/var/lib/grapheneos-tegu-ota ./scripts/sign-and-ship.sh <TAG>
    ```
 6. Follow [INSTALL.md](INSTALL.md) for initial flashing and locking.

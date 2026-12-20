@@ -14,5 +14,7 @@ phase-minus-1-out/
 *.env
 ledger.json
 pinned/your-*
+pinned/avb_*
+pinned/ota.*
 __pycache__/
 *.pyc

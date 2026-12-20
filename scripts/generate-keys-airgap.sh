@@ -12,7 +12,7 @@ set -euo pipefail
 
 umask 077
 
-CONTAINER_IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+CONTAINER_IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
 OUT_DIR="${1:?Usage: generate-keys-airgap.sh <ram_output_dir> [age_recipient_1 ...]}"
 shift

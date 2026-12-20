@@ -1,3 +1,15 @@
+# Rootless systemd USER unit for Stage 1 OTA watching & repacking.
+# Install as your non-root user:
+#   mkdir -p ~/.config/systemd/user ~/.config/mr-android
+#   cp deploy/grapheneos-tegu-watch.service deploy/grapheneos-tegu-watch.timer ~/.config/systemd/user/
+#   cp deploy/mr-android.env.example ~/.config/mr-android/mr-android.env && chmod 0600 ~/.config/mr-android/mr-android.env
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now grapheneos-tegu-watch.timer
+#   loginctl enable-linger "$USER"
+#
+# Note: NoNewPrivileges is intentionally omitted because rootless podman requires
+# newuidmap/newgidmap (setuid/file capabilities) to enter its user namespace.
+
 [Unit]
 Description=mr-android (GrapheneOS Pixel 9a tegu) Security Preview OTA Watcher & Stage 1 Repack
 After=network-online.target
@@ -5,10 +17,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/mr-android.env
-WorkingDirectory=/opt/mr-android
-ExecStart=/opt/mr-android/scripts/stage1-repack.sh
+EnvironmentFile=%h/.config/mr-android/mr-android.env
+WorkingDirectory=%h/mr-android
+ExecStart=%h/mr-android/scripts/stage1-repack.sh
 Nice=10
 IOSchedulingClass=best-effort
-NoNewPrivileges=yes
-PrivateTmp=yes

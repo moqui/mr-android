@@ -9,7 +9,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
-IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 
 USE_PROBE_APK="${USE_PROBE_APK:-0}"
 if [[ "$USE_PROBE_APK" != "1" ]]; then
