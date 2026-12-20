@@ -10,7 +10,8 @@
 - `scripts/phase-minus-1.sh` — Read-only stock Pixel 9a pre-flight checks (writes outside the repo with `umask 077`).
 - `scripts/generate-keys-airgap.sh` — Interactive air-gapped 2-key RSA-4096 generation and `age`-encrypted backup bundle (`<= 64 KiB`).
 - `scripts/stage1-repack.sh` — Automated dual-channel watcher, SDK 37 guard, upstream verify, `system_ext` repack, and all pre-sign gates (zero signing keys).
-- `scripts/sign-and-ship.sh` — Stage 2 signing (`SIGN_MODE=files` default using passphrase-encrypted `avb.key` + `ota.key`, `SIGN_MODE=age` for secret-vault / `age` bundles, or optional `SIGN_MODE=pkcs11` for hardware tokens), `avbroot ota patch --rootless`, `avbroot ota verify`, monotonic timestamp check, and atomic HTTPS OTA directory publish.
+- `scripts/sign-and-ship.sh` — Stage 2 signing (`SIGN_MODE=files` default using passphrase-encrypted `avb.key` + `ota.key` with optional `AVB_PASS_FILE`/`OTA_PASS_FILE` for unattended runs, `SIGN_MODE=age`, or optional `SIGN_MODE=pkcs11`), `avbroot ota patch --rootless`, `avbroot ota verify`, monotonic timestamp check, atomic HTTPS OTA publish, and old-zip pruning.
+- `scripts/auto-update.sh` — Hands-free end-to-end timer entrypoint: runs Stage 1 -> Stage 2 (`AUTO_SHIP=1` default) -> prunes old work dirs (`KEEP_RELEASES=2`).
 - `scripts/dry-run-verify.sh` — End-to-end verification against official `tegu-ota_update-*01.zip` using ephemeral test keys.
 - `scripts/build-emulator-test-image.sh` & `scripts/emulator-assert.sh` — Android 17 (`android-37.0`) Verified Boot AVD repack and runtime assertion suite.
 - `deploy/` — `Caddyfile`, `mr-android.env.example`, and `systemd` 30-minute dual-channel timer/service units.
@@ -35,7 +36,7 @@
    ./scripts/generate-keys-airgap.sh /dev/shm/tegu-keys
    ```
    *(Optionally pass one or more `age` recipients to also create a `<= 64 KiB` encrypted backup bundle.)*
-5. Clone this repo at `~/mr-android` (the path used by the systemd user unit), copy `deploy/mr-android.env.example` to `~/.config/mr-android/mr-android.env` (`chmod 0600`), populate your values, and enable the rootless user timer:
+5. Clone this repo at `~/mr-android` (the path used by the systemd user unit), copy `deploy/mr-android.env.example` to `~/.config/mr-android/mr-android.env` (`chmod 0600`), populate your values (`AVB_PASS_FILE` and `OTA_PASS_FILE` for unattended `AUTO_SHIP=1`), and enable the 30-minute automatic update timer:
    ```bash
    mkdir -p ~/.config/systemd/user
    cp ~/mr-android/deploy/grapheneos-tegu-watch.service ~/mr-android/deploy/grapheneos-tegu-watch.timer ~/.config/systemd/user/
@@ -43,9 +44,5 @@
    systemctl --user enable --now grapheneos-tegu-watch.timer
    loginctl enable-linger "$USER"
    ```
-   When Stage 1 finishes, sign and publish:
-   ```bash
-   KEY_DIR=/path/to/keys CADDY_OTA_DIR=/var/lib/grapheneos-tegu-ota ./scripts/sign-and-ship.sh <TAG>
-   ```
-   *(Or use `SIGN_MODE=age` with `KEY_BUNDLE_FILE`/`KEY_BUNDLE_CMD`, or optional `SIGN_MODE=pkcs11` for a PKCS#11 token.)*
+   Every 30 minutes, `scripts/auto-update.sh` checks GrapheneOS, repacks and gates any new Android 17 release, signs and verifies all 24 partitions, publishes atomically to `CADDY_OTA_DIR`, and prunes old releases. On your phone, GrapheneOS's native System Updater automatically fetches and installs the signed OTA over HTTPS. *(Set `AUTO_SHIP=0` if you prefer to run `sign-and-ship.sh <TAG>` manually.)*
 6. Follow [INSTALL.md](INSTALL.md) for initial flashing and locking.

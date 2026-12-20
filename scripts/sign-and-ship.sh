@@ -20,6 +20,19 @@ OUT_DIR="${OUT_DIR:-$STAGE_DIR/out}"
 SIGN_MODE="${SIGN_MODE:-files}"
 CADDY_OTA_DIR="${CADDY_OTA_DIR:-}"
 LEDGER="${LEDGER:-$WORK_ROOT/ledger.json}"
+KEEP_RELEASES="${KEEP_RELEASES:-2}"
+
+# Support unattended passphrase files (chmod 0600) for both SIGN_MODE=files and SIGN_MODE=age.
+if [[ -z "${AVB_PASS:-}" && -n "${AVB_PASS_FILE:-}" ]]; then
+  [[ -f "$AVB_PASS_FILE" ]] || { echo "Missing AVB_PASS_FILE: $AVB_PASS_FILE" >&2; exit 2; }
+  IFS= read -r AVB_PASS < "$AVB_PASS_FILE"
+  export AVB_PASS
+fi
+if [[ -z "${OTA_PASS:-}" && -n "${OTA_PASS_FILE:-}" ]]; then
+  [[ -f "$OTA_PASS_FILE" ]] || { echo "Missing OTA_PASS_FILE: $OTA_PASS_FILE" >&2; exit 2; }
+  IFS= read -r OTA_PASS < "$OTA_PASS_FILE"
+  export OTA_PASS
+fi
 
 mkdir -p "$WORK_ROOT"
 if [[ ! -f "$LEDGER" && -f "$REPO_DIR/ledger.example.json" ]]; then
@@ -113,12 +126,20 @@ case "$SIGN_MODE" in
       | age "${AGE_DEC_ARGS[@]}" \
       | tar -xz -C "$RAM_DIR"
 
-    TTY_ARGS=()
-    [[ -t 0 && -t 1 ]] && TTY_ARGS=(-it)
-    "$RUNTIME" run --rm "${TTY_ARGS[@]}" \
-      -v "$STAGE_DIR:/stage:Z" \
-      -v "$OUT_DIR:/out:Z" \
-      -v "$RAM_DIR:/keys:ro,Z" \
+    AGE_RUN_ARGS=(
+      --rm
+      -v "$STAGE_DIR:/stage:Z"
+      -v "$OUT_DIR:/out:Z"
+      -v "$RAM_DIR:/keys:ro,Z"
+    )
+    PASS_FLAGS=()
+    if [[ -n "${AVB_PASS:-}" && -n "${OTA_PASS:-}" ]]; then
+      AGE_RUN_ARGS+=(-e AVB_PASS -e OTA_PASS)
+      PASS_FLAGS=(--pass-avb-env-var AVB_PASS --pass-ota-env-var OTA_PASS)
+    else
+      [[ -t 0 && -t 1 ]] && AGE_RUN_ARGS+=(-it)
+    fi
+    "$RUNTIME" run "${AGE_RUN_ARGS[@]}" \
       "$IMAGE" -c "
         set -euo pipefail
         avbroot ota patch \
@@ -128,7 +149,8 @@ case "$SIGN_MODE" in
           --replace system_ext /stage/system_ext.modified.img \
           --key-avb /keys/avb.key \
           --key-ota /keys/ota.key \
-          --cert-ota /keys/ota.crt
+          --cert-ota /keys/ota.crt \
+          ${PASS_FLAGS[*]}
         avbroot ota verify \
           --input /out/tegu-ota_update-${TAG}.zip \
           --public-key-avb /keys/avb_pkmd.bin \
@@ -219,6 +241,16 @@ with open(p, "w") as f:
     f.write("\n")
 PY
   echo "Published to $CADDY_OTA_DIR and updated $LEDGER."
+
+  if [[ "$KEEP_RELEASES" =~ ^[0-9]+$ && "$KEEP_RELEASES" -gt 0 ]]; then
+    mapfile -t OLD_ZIPS < <(ls -1t "$CADDY_OTA_DIR"/tegu-ota_update-*.zip 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) || true)
+    for z in "${OLD_ZIPS[@]}"; do
+      if [[ "$(basename "$z")" != "tegu-ota_update-${TAG}.zip" ]]; then
+        echo "Pruning old published OTA: $z"
+        rm -f "$z"
+      fi
+    done
+  fi
 fi
 
 echo "STAGE 2 COMPLETE: $PATCHED_ZIP"
