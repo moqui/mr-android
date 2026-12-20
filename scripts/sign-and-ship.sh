@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Stage 2: Sign repacked OTA + post-sign avbroot verify + atomic HTTPS OTA directory publish.
+#
+# Supports:
+#   SIGN_MODE=pkcs11  (Mode A — PKCS#11 hardware token via avbroot --signing-helper; keys never enter RAM)
+#   SIGN_MODE=age     (Mode B — base64 age-encrypted bundle from KEY_BUNDLE_FILE or KEY_BUNDLE_CMD -> RAM dir)
+#   SIGN_MODE=files   (Local key files for ephemeral dry-run verification)
+
+TAG="${1:?Usage: sign-and-ship.sh <UPSTREAM_TAG>}"
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman || command -v docker)}"
+IMAGE="${CONTAINER_IMAGE:-mr-android-repack:v1}"
+
+WORK_ROOT="${WORK_ROOT:-$REPO_DIR/work}"
+STAGE_DIR="$WORK_ROOT/$TAG"
+OUT_DIR="${OUT_DIR:-$STAGE_DIR/out}"
+SIGN_MODE="${SIGN_MODE:-pkcs11}"
+CADDY_OTA_DIR="${CADDY_OTA_DIR:-}"
+LEDGER="${LEDGER:-$WORK_ROOT/ledger.json}"
+
+mkdir -p "$WORK_ROOT"
+if [[ ! -f "$LEDGER" && -f "$REPO_DIR/ledger.example.json" ]]; then
+  cp "$REPO_DIR/ledger.example.json" "$LEDGER"
+fi
+
+exec 9>"$WORK_ROOT/.lock"
+flock 9
+
+[[ -f "$STAGE_DIR/tegu-ota_update-${TAG}.zip" ]] || { echo "Run stage1-repack.sh first (missing $STAGE_DIR/tegu-ota_update-${TAG}.zip)" >&2; exit 2; }
+[[ -f "$STAGE_DIR/system_ext.modified.img" ]] || { echo "Run stage1-repack.sh first (missing system_ext.modified.img)" >&2; exit 2; }
+
+mkdir -p "$OUT_DIR"
+PATCHED_ZIP="$OUT_DIR/tegu-ota_update-${TAG}.zip"
+
+case "$SIGN_MODE" in
+  pkcs11)
+    echo "=== Mode A: Direct PKCS#11 hardware signing via avbroot --signing-helper ==="
+    KEYS_PUB_DIR="${KEYS_PUB_DIR:-$REPO_DIR/pinned}"
+    AVB_PUB_NAME="${AVB_PUB_NAME:-your-avb_pub.pem}"
+    OTA_PUB_NAME="${OTA_PUB_NAME:-your-ota_pub.pem}"
+    OTA_CRT_NAME="${OTA_CRT_NAME:-your-ota.crt}"
+    AVB_PKMD_NAME="${AVB_PKMD_NAME:-your-avb_pkmd.bin}"
+
+    for f in "$AVB_PUB_NAME" "$OTA_PUB_NAME" "$OTA_CRT_NAME" "$AVB_PKMD_NAME"; do
+      [[ -f "$KEYS_PUB_DIR/$f" ]] || { echo "Missing public key file: $KEYS_PUB_DIR/$f" >&2; exit 2; }
+    done
+
+    RUN_ARGS=(
+      --rm
+      --security-opt label=disable
+      -v "$REPO_DIR:/repo:ro,z"
+      -v "$KEYS_PUB_DIR:/pubkeys:ro,Z"
+      -v "$STAGE_DIR:/stage:Z"
+      -v "$OUT_DIR:/out:Z"
+      -e YK_AVB_PUBKEY="/pubkeys/$AVB_PUB_NAME"
+      -e YK_OTA_PUBKEY="/pubkeys/$OTA_PUB_NAME"
+      -e YK_AVB_SLOT="${YK_AVB_SLOT:-02}"
+      -e YK_OTA_SLOT="${YK_OTA_SLOT:-03}"
+      -e YK_PIV_PIN="${YK_PIV_PIN:-}"
+    )
+    [[ -t 0 && -t 1 ]] && RUN_ARGS+=(-it)
+    [[ -d /run/pcscd ]] && RUN_ARGS+=(-v /run/pcscd:/run/pcscd)
+    [[ -n "${YKCS11_MODULE:-}" ]] && RUN_ARGS+=(-e YKCS11_MODULE="$YKCS11_MODULE")
+    if [[ -n "${SOFTHSM2_DIR:-}" ]]; then
+      RUN_ARGS+=(-v "$SOFTHSM2_DIR:/softhsm2:Z" -e SOFTHSM2_CONF="/softhsm2/softhsm2.conf")
+    fi
+
+    "$RUNTIME" run "${RUN_ARGS[@]}" \
+      "$IMAGE" -c "
+        set -euo pipefail
+        avbroot ota patch \
+          --input /stage/tegu-ota_update-${TAG}.zip \
+          --output /out/tegu-ota_update-${TAG}.zip \
+          --rootless \
+          --replace system_ext /stage/system_ext.modified.img \
+          --key-avb /pubkeys/${AVB_PUB_NAME} \
+          --key-ota /pubkeys/${OTA_PUB_NAME} \
+          --cert-ota /pubkeys/${OTA_CRT_NAME} \
+          --signing-helper /repo/tools/yubikey-signing-helper.sh
+        avbroot ota verify \
+          --input /out/tegu-ota_update-${TAG}.zip \
+          --public-key-avb /pubkeys/${AVB_PKMD_NAME} \
+          --cert-ota /pubkeys/${OTA_CRT_NAME}
+      "
+    ;;
+
+  age)
+    echo "=== Mode B: age-encrypted key bundle (RAM-only) ==="
+    RAM_DIR="${RAM_KEY_DIR:-/dev/shm/tegu-sign-$$}"
+    mkdir -p "$RAM_DIR"
+    chmod 0700 "$RAM_DIR"
+    trap 'shred -u "$RAM_DIR"/* 2>/dev/null || true; rm -rf "$RAM_DIR"' EXIT
+
+    if [[ -n "${KEY_BUNDLE_FILE:-}" ]]; then
+      BUNDLE_B64=$(tr -d '[:space:]' < "$KEY_BUNDLE_FILE")
+    elif [[ -n "${KEY_BUNDLE_CMD:-}" ]]; then
+      BUNDLE_B64=$(bash -c "$KEY_BUNDLE_CMD" | tr -d '[:space:]')
+    else
+      echo "Set KEY_BUNDLE_FILE or KEY_BUNDLE_CMD for SIGN_MODE=age" >&2
+      exit 2
+    fi
+
+    printf '%s' "$BUNDLE_B64" \
+      | base64 -d \
+      | age -d -i "${AGE_YUBIKEY_IDENTITY:?Set AGE_YUBIKEY_IDENTITY}" \
+      | tar -xz -C "$RAM_DIR"
+
+    TTY_ARGS=()
+    [[ -t 0 && -t 1 ]] && TTY_ARGS=(-it)
+    "$RUNTIME" run --rm "${TTY_ARGS[@]}" \
+      -v "$STAGE_DIR:/stage:Z" \
+      -v "$OUT_DIR:/out:Z" \
+      -v "$RAM_DIR:/keys:ro,Z" \
+      "$IMAGE" -c "
+        set -euo pipefail
+        avbroot ota patch \
+          --input /stage/tegu-ota_update-${TAG}.zip \
+          --output /out/tegu-ota_update-${TAG}.zip \
+          --rootless \
+          --replace system_ext /stage/system_ext.modified.img \
+          --key-avb /keys/avb.key \
+          --key-ota /keys/ota.key \
+          --cert-ota /keys/ota.crt
+        avbroot ota verify \
+          --input /out/tegu-ota_update-${TAG}.zip \
+          --public-key-avb /keys/avb_pkmd.bin \
+          --cert-ota /keys/ota.crt
+      "
+    ;;
+
+  files)
+    echo "=== Local key files mode (for ephemeral dry-run verification) ==="
+    KEY_DIR="${KEY_DIR:?Set KEY_DIR=/path/to/keys}"
+    "$RUNTIME" run --rm \
+      -v "$STAGE_DIR:/stage:Z" \
+      -v "$OUT_DIR:/out:Z" \
+      -v "$KEY_DIR:/keys:ro,Z" \
+      -e AVB_PASS="${AVB_PASS:-}" \
+      -e OTA_PASS="${OTA_PASS:-}" \
+      "$IMAGE" -c "
+        set -euo pipefail
+        avbroot ota patch \
+          --input /stage/tegu-ota_update-${TAG}.zip \
+          --output /out/tegu-ota_update-${TAG}.zip \
+          --rootless \
+          --replace system_ext /stage/system_ext.modified.img \
+          --key-avb /keys/avb.key \
+          --key-ota /keys/ota.key \
+          --cert-ota /keys/ota.crt \
+          --pass-avb-env-var AVB_PASS \
+          --pass-ota-env-var OTA_PASS
+        avbroot ota verify \
+          --input /out/tegu-ota_update-${TAG}.zip \
+          --public-key-avb /keys/avb_pkmd.bin \
+          --cert-ota /keys/ota.crt
+      "
+    ;;
+
+  *)
+    echo "Unknown SIGN_MODE=$SIGN_MODE (expected pkcs11, age, or files)" >&2
+    exit 2
+    ;;
+esac
+
+echo "=== Post-sign metadata & monotonic timestamp check ==="
+read -r U_TAG U_TS U_DEV U_CHAN < "$STAGE_DIR/upstream-channel.txt"
+python3 - "$PATCHED_ZIP" "$U_TAG" "$U_TS" "$LEDGER" <<'PY'
+import json, os, sys, zipfile
+patched, tag, ts, ledger_path = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+with zipfile.ZipFile(patched, "r") as zf:
+    meta = dict(line.split("=", 1) for line in zf.read("META-INF/com/android/metadata").decode().splitlines() if "=" in line)
+assert meta.get("post-build-incremental") == tag, f"incremental mismatch: {meta.get('post-build-incremental')}"
+assert int(meta.get("post-timestamp", "0")) == ts, f"timestamp mismatch: {meta.get('post-timestamp')}"
+if os.path.exists(ledger_path):
+    led = json.load(open(ledger_path))
+    prev_ts = int(led.get("last_post_timestamp", 0))
+    assert ts >= prev_ts, f"rollback prevented: {ts} < {prev_ts}"
+print(f"PASS: post-sign metadata verified ({tag}, post-timestamp={ts})")
+PY
+
+sha256sum "$PATCHED_ZIP" > "$OUT_DIR/SHA256SUMS"
+echo "${U_TAG} ${U_TS} tegu stable-security-preview" > "$OUT_DIR/tegu-stable-security-preview"
+# Updater checks targetChannel.equals(channel), so tegu-stable MUST end in `stable`.
+echo "${U_TAG} ${U_TS} tegu stable" > "$OUT_DIR/tegu-stable"
+
+if [[ -n "$CADDY_OTA_DIR" ]]; then
+  echo "=== Publishing atomically to OTA directory: $CADDY_OTA_DIR ==="
+  mkdir -p "$CADDY_OTA_DIR"
+  cp "$PATCHED_ZIP" "$CADDY_OTA_DIR/.tegu-ota_update-${TAG}.zip.tmp"
+  mv "$CADDY_OTA_DIR/.tegu-ota_update-${TAG}.zip.tmp" "$CADDY_OTA_DIR/tegu-ota_update-${TAG}.zip"
+  cp "$OUT_DIR/tegu-stable-security-preview" "$CADDY_OTA_DIR/.tegu-stable-security-preview.tmp"
+  cp "$OUT_DIR/tegu-stable" "$CADDY_OTA_DIR/.tegu-stable.tmp"
+  mv "$CADDY_OTA_DIR/.tegu-stable-security-preview.tmp" "$CADDY_OTA_DIR/tegu-stable-security-preview"
+  mv "$CADDY_OTA_DIR/.tegu-stable.tmp" "$CADDY_OTA_DIR/tegu-stable"
+
+  python3 - "$LEDGER" "$U_TAG" "$U_TS" <<'PY'
+import json, os, sys
+p, tag, ts = sys.argv[1], sys.argv[2], int(sys.argv[3])
+d = json.load(open(p)) if os.path.exists(p) else {}
+d["last_upstream_tag"] = tag
+d["last_post_timestamp"] = ts
+with open(p, "w") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+PY
+  echo "Published to $CADDY_OTA_DIR and updated $LEDGER."
+fi
+
+echo "STAGE 2 COMPLETE: $PATCHED_ZIP"

@@ -1,0 +1,30 @@
+# Static HTTPS OTA server for GrapheneOS Updater (app.seamlessupdate.client).
+# Serves /<32-byte-random-path>/ with TLS 1.3, exact Content-Length, Accept-Ranges
+# (206/416 resume), and real 404 on missing incremental zips.
+#
+# Replace ota.example.com and REPLACE_WITH_64_HEX_RANDOM_PATH before deploying.
+# For rotation-safe TLS pinning in MrUpdaterUrlOverlay, pin either:
+#   - Let's Encrypt ISRG Root X1 + X2 (CA root pin-set, matching GrapheneOS's approach), OR
+#   - A static key configured with `tls /path/to/fullchain.pem /path/to/static.key` + offline backup pin.
+
+ota.example.com {
+    tls {
+        protocols tls1.3
+    }
+
+    handle_path /REPLACE_WITH_64_HEX_RANDOM_PATH/* {
+        root * /var/lib/grapheneos-tegu-ota
+        file_server {
+            hide .*
+        }
+        header {
+            Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+            X-Content-Type-Options "nosniff"
+            Cache-Control "no-cache"
+        }
+    }
+
+    handle {
+        respond 404
+    }
+}

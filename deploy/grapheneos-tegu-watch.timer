@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll GrapheneOS tegu-stable-security-preview and tegu-stable every 30 minutes
+
+[Timer]
+OnBootSec=5m
+OnUnitActiveSec=30m
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

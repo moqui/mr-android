@@ -1,0 +1,11 @@
+{
+  "device": "tegu",
+  "channels": [
+    "tegu-stable-security-preview",
+    "tegu-stable"
+  ],
+  "grapheneos_official_avb_sha256": "0508de44ee00bfb49ece32c418af1896391abde0f05b64f41bc9a2dfb589445b",
+  "your_avb_custom_key_sha256": "",
+  "last_upstream_tag": "",
+  "last_post_timestamp": 0
+}

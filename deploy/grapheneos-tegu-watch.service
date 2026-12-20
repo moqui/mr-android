@@ -1,0 +1,14 @@
+[Unit]
+Description=mr-android (GrapheneOS Pixel 9a tegu) Security Preview OTA Watcher & Stage 1 Repack
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mr-android.env
+WorkingDirectory=/opt/mr-android
+ExecStart=/opt/mr-android/scripts/stage1-repack.sh
+Nice=10
+IOSchedulingClass=best-effort
+NoNewPrivileges=yes
+PrivateTmp=yes
