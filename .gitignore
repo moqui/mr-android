@@ -16,5 +16,6 @@ ledger.json
 pinned/your-*
 pinned/avb_*
 pinned/ota.*
+pinned/ota_*
 __pycache__/
 *.pyc

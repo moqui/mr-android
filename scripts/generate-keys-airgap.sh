@@ -85,11 +85,12 @@ fi
 cat <<'EOF'
 
 === Next manual steps ===
-1. Store tegu-avbroot-keys.age.b64 in your offline encrypted backup / secret store
-   (never in a git repository or machine-readable server config).
-2. Copy PUBLIC files only (avb_pkmd.bin, ota.crt, avb_pub.pem, ota_pub.pem) into KEYS_PUB_DIR.
-3. For Mode A (hardware PKCS#11 signing on YubiKey 5.7+ PIV), import the SAME keys into BOTH Primary and Backup tokens:
+1. Keep avb.key and ota.key encrypted in your password manager / secret vault (or store
+   tegu-avbroot-keys.age.b64 if you passed age recipients) plus an offline encrypted backup.
+   Never commit private keys to git or leave them on an internet-exposed server.
+2. Record PUBLIC_SHA256SUMS (especially avb_pkmd.bin SHA-256) in your ledger.json.
+3. For standard signing (SIGN_MODE=files or SIGN_MODE=age), no hardware token is required.
+4. Optional hardware token (SIGN_MODE=pkcs11, YubiKey 5.7+ PIV):
      yubico-piv-tool -s 9c -a import-key --pin-policy=once --touch-policy=always -i avb.key
      yubico-piv-tool -s 9d -a import-key --pin-policy=once --touch-policy=always -i ota.key
-4. Shred and unmount the RAM directory containing raw avb.key and ota.key.
 EOF

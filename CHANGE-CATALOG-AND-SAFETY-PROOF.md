@@ -111,7 +111,7 @@ Tested by injecting the **real compiled `org.moqui.phone` `0.1.35-privapp` `x86_
 | Same-key real APK update (`1035 -> 1036`) preserves all 5 permissions | **PASS** | `adb install -r` -> `versionName=0.1.36-privapp`, `UPDATED_SYSTEM_APP`, `PRIVILEGED`, SMS role kept, all 3 privileged + both `GRANTED_BY_ROLE` permissions still `granted=true` |
 | Real MR Phone UI launches cleanly on Android 17 | **PASS** | Launched `org.moqui.phone` (`targetSdk=37`) in foreground; Chats / Contacts / Calls / Keypad UI rendered cleanly with zero crashes or SELinux AVCs |
 
-*Source & production signing note:* The `--rcs-privapp` build changes and `SingleRegOverride`/`SipDelegateProbe` source live cleanly on branch `feature/ims-single-reg-privapp` (`88754e5`, based on `v0.1.34`) in `moqui/mr-phone`. The verification APKs above were signed with an ephemeral test keystore. Before flashing Pixel 9a, merge/tag that branch, build the `arm64-v8a` APK signed with your production release key, and pin its SHA-256 in `EXPECTED_MRPHONE_CERT`.
+*Source & production signing note:* The `--rcs-privapp` build changes and `SingleRegOverride`/`SipDelegateProbe` source live cleanly on branch `feature/ims-single-reg-privapp` (`06b5c3d`, based on `v0.1.34`) in `moqui/mr-phone`. The verification APKs above were signed with an ephemeral test keystore. Before flashing Pixel 9a, merge/tag that branch, build the `arm64-v8a` APK signed with your production release key, and pin its SHA-256 in `EXPECTED_MRPHONE_CERT`.
 
 ### C. Real Bugs Caught and Fixed During Verification
 

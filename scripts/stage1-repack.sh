@@ -43,6 +43,9 @@ echo "  stable : $STABLE_LINE"
 read -r P_TAG P_TS P_DEV P_CHAN <<< "$PREVIEW_LINE"
 read -r S_TAG S_TS S_DEV S_CHAN <<< "$STABLE_LINE"
 
+[[ "$P_TS" =~ ^[0-9]+$ ]] || { echo "Invalid preview timestamp '$P_TS'" >&2; exit 2; }
+[[ "$S_TS" =~ ^[0-9]+$ ]] || { echo "Invalid stable timestamp '$S_TS'" >&2; exit 2; }
+
 if [[ -n "$FORCE_TAG" ]]; then
   TAG="$FORCE_TAG"
   if [[ "$TAG" == "$P_TAG" ]]; then

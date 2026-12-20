@@ -63,10 +63,9 @@ if [[ "$PASS_MODE" == "file" && -f "$PASS_ARG" ]]; then
   PIN_VAL=$(<"$PASS_ARG")
   PIN_ARGS=(--pin "$PIN_VAL")
 elif [[ "$PASS_MODE" == "env" && -n "$PASS_ARG" ]]; then
-  PIN_VAL="${!PASS_ARG:-}"
-  [[ -n "$PIN_VAL" ]] && PIN_ARGS=(--pin "$PIN_VAL")
+  [[ -n "${!PASS_ARG:-}" ]] && PIN_ARGS=(--pin "env:${PASS_ARG}")
 elif [[ -n "${YK_PIV_PIN:-}" ]]; then
-  PIN_ARGS=(--pin "$YK_PIV_PIN")
+  PIN_ARGS=(--pin "env:YK_PIV_PIN")
 fi
 
 TMP_IN=$(mktemp)

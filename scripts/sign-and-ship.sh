@@ -17,7 +17,7 @@ IMAGE="${CONTAINER_IMAGE:-localhost/mr-android-repack:v1}"
 WORK_ROOT="${WORK_ROOT:-$REPO_DIR/work}"
 STAGE_DIR="$WORK_ROOT/$TAG"
 OUT_DIR="${OUT_DIR:-$STAGE_DIR/out}"
-SIGN_MODE="${SIGN_MODE:-pkcs11}"
+SIGN_MODE="${SIGN_MODE:-files}"
 CADDY_OTA_DIR="${CADDY_OTA_DIR:-}"
 LEDGER="${LEDGER:-$WORK_ROOT/ledger.json}"
 
@@ -89,7 +89,7 @@ case "$SIGN_MODE" in
     ;;
 
   age)
-    echo "=== Mode B: age-encrypted key bundle (RAM-only) ==="
+    echo "=== Mode B: age-encrypted key bundle (RAM-only, passphrase or optional identity file) ==="
     RAM_DIR="${RAM_KEY_DIR:-/dev/shm/tegu-sign-$$}"
     mkdir -p "$RAM_DIR"
     chmod 0700 "$RAM_DIR"
@@ -104,9 +104,13 @@ case "$SIGN_MODE" in
       exit 2
     fi
 
+    AGE_ID="${AGE_IDENTITY:-${AGE_YUBIKEY_IDENTITY:-}}"
+    AGE_DEC_ARGS=(-d)
+    [[ -n "$AGE_ID" ]] && AGE_DEC_ARGS+=(-i "$AGE_ID")
+
     printf '%s' "$BUNDLE_B64" \
       | base64 -d \
-      | age -d -i "${AGE_YUBIKEY_IDENTITY:?Set AGE_YUBIKEY_IDENTITY}" \
+      | age "${AGE_DEC_ARGS[@]}" \
       | tar -xz -C "$RAM_DIR"
 
     TTY_ARGS=()
@@ -133,14 +137,22 @@ case "$SIGN_MODE" in
     ;;
 
   files)
-    echo "=== Local key files mode (for ephemeral dry-run verification) ==="
+    echo "=== Standard key files mode (passphrase-encrypted avb.key + ota.key; no hardware token needed) ==="
     KEY_DIR="${KEY_DIR:?Set KEY_DIR=/path/to/keys}"
-    "$RUNTIME" run --rm \
-      -v "$STAGE_DIR:/stage:Z" \
-      -v "$OUT_DIR:/out:Z" \
-      -v "$KEY_DIR:/keys:ro,Z" \
-      -e AVB_PASS="${AVB_PASS:-}" \
-      -e OTA_PASS="${OTA_PASS:-}" \
+    FILES_RUN_ARGS=(
+      --rm
+      -v "$STAGE_DIR:/stage:Z"
+      -v "$OUT_DIR:/out:Z"
+      -v "$KEY_DIR:/keys:ro,Z"
+    )
+    PASS_FLAGS=()
+    if [[ -n "${AVB_PASS:-}" && -n "${OTA_PASS:-}" ]]; then
+      FILES_RUN_ARGS+=(-e AVB_PASS -e OTA_PASS)
+      PASS_FLAGS=(--pass-avb-env-var AVB_PASS --pass-ota-env-var OTA_PASS)
+    else
+      [[ -t 0 && -t 1 ]] && FILES_RUN_ARGS+=(-it)
+    fi
+    "$RUNTIME" run "${FILES_RUN_ARGS[@]}" \
       "$IMAGE" -c "
         set -euo pipefail
         avbroot ota patch \
@@ -151,8 +163,7 @@ case "$SIGN_MODE" in
           --key-avb /keys/avb.key \
           --key-ota /keys/ota.key \
           --cert-ota /keys/ota.crt \
-          --pass-avb-env-var AVB_PASS \
-          --pass-ota-env-var OTA_PASS
+          ${PASS_FLAGS[*]}
         avbroot ota verify \
           --input /out/tegu-ota_update-${TAG}.zip \
           --public-key-avb /keys/avb_pkmd.bin \

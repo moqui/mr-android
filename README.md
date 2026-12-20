@@ -3,14 +3,14 @@
 `mr-android` is a host-agnostic, rootless **binary repack** of official GrapheneOS Android 17 Security Preview (`*01`) releases (`tegu-ota_update-<YYYYMMDD01>.zip`) using `avbroot --rootless`. It is **not** an AOSP source fork: 20 of 24 partitions stay byte-for-byte identical to GrapheneOS, preserving 100% of embargoed `*01` security patches with zero build lag while injecting a minimal `/system_ext/` overlay for privileged `org.moqui.phone` IMS Single Registration and a custom GrapheneOS Updater URL.
 
 ## Repository Layout
-- `Containerfile` — Digest/commit-pinned OCI image `mr-android-repack:v1` (`debian:trixie-slim` pinned by SHA-256 digest, `avbroot 3.41.1` SSH-verified, Android Build-Tools `37.0.0`, `erofs-utils 1.9.4`, `e2fsprogs`/`libext2fs`, `age`, `opensc`, `ykcs11`, `softhsm2`).
+- `Containerfile` — Digest/commit-pinned OCI image `localhost/mr-android-repack:v1` (`debian:trixie-slim` pinned by SHA-256 digest, `avbroot 3.41.1` SSH-verified, Android Build-Tools `37.0.0`, `erofs-utils 1.9.4`, `e2fsprogs`/`libext2fs`, `age`, `opensc`, `ykcs11`, `softhsm2`).
 - `tools/erofs-pax-repack/` — Userspace `ext4` and `EROFS` manifest walkers, injectors, and automated pre-sign gates (APK cert & privapp parity, SMS role components, Updater RRO resource check, full filesystem tree-diff, `feature_incompat`, and `super` headroom).
 - `tools/yubikey-signing-helper.sh` — Mode A `avbroot --signing-helper` for PKCS#11 RSA-4096 hardware tokens (YubiKey 5.7+ PIV via `libykcs11.so`, testable with SoftHSM2).
 - `overlay/` — `privapp_whitelist_mrphone.xml`, optional `android.hardware.telephony.ims.singlereg.xml`, and `updater-rro/build-rro.sh`.
 - `scripts/phase-minus-1.sh` — Read-only stock Pixel 9a pre-flight checks (writes outside the repo with `umask 077`).
 - `scripts/generate-keys-airgap.sh` — Interactive air-gapped 2-key RSA-4096 generation and `age`-encrypted backup bundle (`<= 64 KiB`).
 - `scripts/stage1-repack.sh` — Automated dual-channel watcher, SDK 37 guard, upstream verify, `system_ext` repack, and all pre-sign gates (zero signing keys).
-- `scripts/sign-and-ship.sh` — Stage 2 signing (`SIGN_MODE=pkcs11`, `SIGN_MODE=age`, or `SIGN_MODE=files`), `avbroot ota patch --rootless`, `avbroot ota verify`, monotonic timestamp check, and atomic HTTPS OTA directory publish.
+- `scripts/sign-and-ship.sh` — Stage 2 signing (`SIGN_MODE=files` default using passphrase-encrypted `avb.key` + `ota.key`, `SIGN_MODE=age` for secret-vault / `age` bundles, or optional `SIGN_MODE=pkcs11` for hardware tokens), `avbroot ota patch --rootless`, `avbroot ota verify`, monotonic timestamp check, and atomic HTTPS OTA directory publish.
 - `scripts/dry-run-verify.sh` — End-to-end verification against official `tegu-ota_update-*01.zip` using ephemeral test keys.
 - `scripts/build-emulator-test-image.sh` & `scripts/emulator-assert.sh` — Android 17 (`android-37.0`) Verified Boot AVD repack and runtime assertion suite.
 - `deploy/` — `Caddyfile`, `mr-android.env.example`, and `systemd` 30-minute dual-channel timer/service units.
@@ -30,20 +30,22 @@
    ```bash
    MRPHONE_APK=/path/to/mr-phone-arm64.apk ./scripts/dry-run-verify.sh
    ```
-4. Generate your real 2 RSA-4096 keys once in an air-gapped RAM directory:
+4. Generate your real 2 RSA-4096 keys once (passphrase-encrypted by `avbroot`; no hardware token required):
    ```bash
-   ./scripts/generate-keys-airgap.sh /dev/shm/tegu-keys <age-recipient-1> [age-recipient-2]
+   ./scripts/generate-keys-airgap.sh /dev/shm/tegu-keys
    ```
-5. Copy `deploy/mr-android.env.example` to `~/.config/mr-android/mr-android.env` (`chmod 0600`), populate your private values, and enable the rootless user timer (or run manually):
+   *(Optionally pass one or more `age` recipients to also create a `<= 64 KiB` encrypted backup bundle.)*
+5. Clone this repo at `~/mr-android` (the path used by the systemd user unit), copy `deploy/mr-android.env.example` to `~/.config/mr-android/mr-android.env` (`chmod 0600`), populate your values, and enable the rootless user timer:
    ```bash
    mkdir -p ~/.config/systemd/user
-   cp deploy/grapheneos-tegu-watch.service deploy/grapheneos-tegu-watch.timer ~/.config/systemd/user/
+   cp ~/mr-android/deploy/grapheneos-tegu-watch.service ~/mr-android/deploy/grapheneos-tegu-watch.timer ~/.config/systemd/user/
    systemctl --user daemon-reload
    systemctl --user enable --now grapheneos-tegu-watch.timer
    loginctl enable-linger "$USER"
    ```
-   When Stage 1 finishes, sign and publish (export `YK_PIV_PIN` in your shell for non-interactive Mode A runs):
+   When Stage 1 finishes, sign and publish:
    ```bash
-   SIGN_MODE=pkcs11 KEYS_PUB_DIR=/path/to/pubkeys CADDY_OTA_DIR=/var/lib/grapheneos-tegu-ota ./scripts/sign-and-ship.sh <TAG>
+   KEY_DIR=/path/to/keys CADDY_OTA_DIR=/var/lib/grapheneos-tegu-ota ./scripts/sign-and-ship.sh <TAG>
    ```
+   *(Or use `SIGN_MODE=age` with `KEY_BUNDLE_FILE`/`KEY_BUNDLE_CMD`, or optional `SIGN_MODE=pkcs11` for a PKCS#11 token.)*
 6. Follow [INSTALL.md](INSTALL.md) for initial flashing and locking.
